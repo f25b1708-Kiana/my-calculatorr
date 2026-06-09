@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f5f7fb;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            padding: 25px;
+            width: 100%;
+            max-width: 800px;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 24px;
+            color: #1a1a1a;
+            text-align: center;
+        }
+
+        .calculator-layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        @media (min-width: 650px) {
+            .calculator-layout {
+                grid-template-columns: 280px 1fr;
+            }
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            background: #f8fafc;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-weight: 600;
+            font-size: 14px;
+            color: #4a5568;
+        }
+
+        input {
+            padding: 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus {
+            border-color: #3b82f6;
+        }
+
+        .result-box {
+            margin-top: 10px;
+            padding: 12px;
+            background-color: #eff6ff;
+            border-left: 4px solid #3b82f6;
+            border-radius: 4px;
+        }
+
+        .result-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #1e40af;
+            font-weight: bold;
+        }
+
+        .result-value {
+            font-size: 20px;
+            font-weight: 700;
+            color: #1d4ed8;
+            margin-top: 2px;
+        }
+
+        .graph-container {
+            position: relative;
+            width: 100%;
+            min-height: 300px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        .error-msg {
+            color: #dc2626;
+            font-size: 13px;
+            margin-top: 5px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Integration Visualizer & Calculator</h1>
+    
+    <div class="calculator-layout">
+        <div class="controls">
+            <div class="input-group">
+                <label for="functionInput">Function f(x)</label>
+                <input type="text" id="functionInput" value="x * sin(x)" placeholder="e.g., x^2, sin(x)">
+                <div id="errorMsg" class="error-msg">Invalid math syntax</div>
+            </div>
+
+            <div class="input-group">
+                <label for="boundA">Lower Bound (a)</label>
+                <input type="number" id="boundA" value="0" step="any">
+            </div>
+
+            <div class="input-group">
+                <label for="boundB">Upper Bound (b)</label>
+                <input type="number" id="boundB" value="6.28" step="any">
+            </div>
+
+            <div class="result-box">
+                <div class="result-title">Definite Integral Value</div>
+                <div id="integralResult" class="result-value">0.00</div>
+            </div>
+        </div>
+
+        <div class="graph-container">
+            <canvas id="graphCanvas"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Elements
+    const functionInput = document.getElementById('functionInput');
+    const boundAInput = document.getElementById('boundA');
+    const boundBInput = document.getElementById('boundB');
+    const integralResult = document.getElementById('integralResult');
+    const errorMsg = document.getElementById('errorMsg');
+    const ctx = document.getElementById('graphCanvas').getContext('2d');
+
+    let chart;
+
+    // Helper to safely parse and evaluate simple math expressions
+    function evaluateFunction(expr, x) {
+        // Replace math functions with Math object variants
+        let parsedExpr = expr
+            .replace(/sin/g, 'Math.sin')
+            .replace(/cos/g, 'Math.cos')
+            .replace(/tan/g, 'Math.tan')
+            .replace(/abs/g, 'Math.abs')
+            .replace(/exp/g, 'Math.exp')
+            .replace(/ln/g, 'Math.log')
+            .replace(/log/g, 'Math.log10')
+            .replace(/sqrt/g, 'Math.sqrt')
+            .replace(/pi/g, 'Math.PI')
+            .replace(/e/g, 'Math.E')
+            .replace(/\^/g, '**'); // Convert x^2 format to JavaScript x**2
+
+        // Use Function constructor for safe scope execution isolated to math computation
+        const f = new Function('x', `try { return ${parsedExpr}; } catch(e) { return NaN; }`);
+        return f(x);
+    }
+
+    // Numerical integration using Trapezoidal Rule
+    function calculateIntegral(expr, a, b, steps = 1000) {
+        const h = (b - a) / steps;
+        let sum = 0.5 * (evaluateFunction(expr, a) + evaluateFunction(expr, b));
+        
+        for (let i = 1; i < steps; i++) {
+            const x = a + i * h;
+            sum += evaluateFunction(expr, x);
+        }
+        
+        const result = sum * h;
+        return isNaN(result) ? null : result;
+    }
+
+    // Generate graph coordinates and visual datasets
+    function updateCalculator() {
+        const expr = functionInput.value;
+        const a = parseFloat(boundAInput.value);
+        const b = parseFloat(boundBInput.value);
+
+        if (isNaN(a) || isNaN(b)) return;
+
+        // Determine viewable X range dynamically around the bounds
+        const padding = Math.max(2, Math.abs(b - a) * 0.4);
+        const minX = Math.min(a, b) - padding;
+        const maxX = Math.max(a, b) + padding;
+        
+        const linePoints = [];
+        const fillPoints = [];
+        const numPoints = 200;
+        const step = (maxX - minX) / numPoints;
+
+        errorMsg.style.display = 'none';
+
+        // Check if math expression evaluates properly
+        if (isNaN(evaluateFunction(expr, a))) {
+            errorMsg.style.display = 'block';
+            return;
+        }
+
+        // Build dataset coordinates
+        for (let i = 0; i <= numPoints; i++) {
+            const x = minX + i * step;
+            const y = evaluateFunction(expr, x);
+            
+            if (!isNaN(y) && isFinite(y)) {
+                linePoints.push({ x: x, y: y });
+
+                // Fill dataset restricted strictly within bounds [a, b]
+                if (x >= Math.min(a, b) && x <= Math.max(a, b)) {
+                    fillPoints.push({ x: x, y: y });
+                }
+            }
+        }
+
+        // Calculate and render numerical result
+        const integralVal = calculateIntegral(expr, a, b);
+        if (integralVal !== null) {
+            integralResult.textContent = integralVal.toFixed(4);
+        } else {
+            integralResult.textContent = "Error";
+        }
+
+        // Handle Chart JS rendering / refreshing
+        if (chart) {
+            chart.data.datasets[0].data = linePoints;
+            chart.data.datasets[1].data = fillPoints;
+            chart.options.scales.x.min = minX;
+            chart.options.scales.x.max = maxX;
+            chart.update('none'); // Update smoothly without hard resetting view animations
+        } else {
+            chart = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [
+                        {
+                            label: 'f(x)',
+                            data: linePoints,
+                            showLine: true,
+                            borderColor: '#2563eb',
+                            borderWidth: 3,
+                            pointRadius: 0,
+                            fill: false,
+                            tension: 0.1
+                        },
+                        {
+                            label: 'Area under curve',
+                            data: fillPoints,
+                            showLine: true,
+                            borderColor: 'transparent',
+                            pointRadius: 0,
+                            backgroundColor: 'rgba(59, 130, 246, 0.3)',
+                            fill: 'origin', // Shards area back to y = 0 axis line
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            position: 'bottom',
+                            grid: { color: '#e2e8f0' },
+                            min: minX,
+                            max: maxX
+                        },
+                        y: {
+                            type: 'linear',
+                            grid: { color: '#e2e8f0' }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    // Dynamic updating event listeners
+    [functionInput, boundAInput, boundBInput].forEach(element => {
+        element.addEventListener('input', updateCalculator);
+    });
+
+    // Run on initial load
+    updateCalculator();
+</script>
+
+</body>
+</html>
